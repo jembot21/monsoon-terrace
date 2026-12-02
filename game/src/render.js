@@ -1,4 +1,5 @@
-import { CROPS, HEIGHT, PALETTE as P, WEEKS, WIDTH } from './config.js';
+import { CROPS, HEIGHT, PALETTE as P, WEEKS, WEEK_TAGS, WIDTH } from './config.js';
+import { questProgress } from './market.js';
 
 const bedsAt = [
   [125, 242], [306, 231], [487, 220], [668, 209],
@@ -72,12 +73,10 @@ function drawBackdrop(ctx, world, now) {
 
 function drawCalendar(ctx, world) {
   rounded(ctx, 18, 12, 1244, 101, 17, '#10372f', '#4f9271', 2);
-  label(ctx, 'MONSOON TERRACE', 39, 31, 16, P.gold, 900);
   const startX = 38, cellW = 42.6;
   for (let week = 0; week < 4; week++) {
     const names = WEEKS[week];
-    if (week === 0) label(ctx, names.toUpperCase(), 208, 31, 10, '#9dd4ad', 800, 'left');
-    else label(ctx, names.toUpperCase(), startX + (week * 7 + 3.5) * cellW, 31, 10, '#9dd4ad', 800, 'center');
+    label(ctx, names.toUpperCase(), startX + (week * 7 + 3.5) * cellW, 31, 11, '#9dd4ad', 800, 'center');
   }
   for (let i = 0; i < 28; i++) {
     const x = startX + i * cellW, day = i + 1, selected = world.day === day;
@@ -92,10 +91,8 @@ function drawCalendar(ctx, world) {
   if (world.day < 28) {
     const forecastX = Math.min(startX + world.day * cellW + 2, 950);
     rounded(ctx, forecastX, 103, 124, 19, 8, '#1c7190', '#84d9eb', 1.2);
-    label(ctx, 'NEXT 3  ·  FORECAST', forecastX + 62, 112, 8, '#e6faff', 900, 'center');
+    label(ctx, 'NEXT 3 · FORECAST', forecastX + 62, 112, 11, '#e6faff', 900, 'center');
   }
-  rounded(ctx, 1086, 117, 160, 23, 10, '#b5543d');
-  label(ctx, `DAY ${String(world.day).padStart(2, '0')}  /  28`, 1166, 129, 14, P.white, 900, 'center');
 }
 
 function drawGarden(ctx, world, now) {
@@ -117,6 +114,19 @@ function drawGarden(ctx, world, now) {
       ctx.fillStyle = '#bc7550'; ctx.beginPath(); ctx.ellipse(x, y, 10, 5, -0.1, 0, Math.PI * 2); ctx.fill();
     }
   });
+  // Fixed index arithmetic dresses the terrace fronts without consuming game RNG.
+  for (let i = 0; i < 36; i++) {
+    const row = Math.floor(i / 12), x = 24 + (i * 61 % 700), y = 337 + row * 134 - x * .067;
+    ctx.strokeStyle = '#79a85c'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x - 4, y - 6); ctx.lineTo(x, y); ctx.lineTo(x + 4, y - 8); ctx.stroke();
+    ctx.fillStyle = [P.gold, '#f28c9f', '#a386e1'][i % 3];
+    ctx.beginPath(); ctx.arc(x + 5, y - 5, 2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#855238'; ctx.fillRect(772, 174, 5, 42);
+  rounded(ctx, 722, 154, 100, 29, 4, '#935338', '#dba16c', 2);
+  label(ctx, 'MARKET →', 772, 169, 12, P.gold, 900, 'center');
+  label(ctx, 'MONSOON TERRACE', 30, 132, 21, P.gold, 900);
+  label(ctx, '14 CROPS · PRICES · QUESTS', 30, 155, 11, '#cae7b7', 800);
   for (const bed of world.beds) drawBed(ctx, bed, world.hoverBed === bed.id, now);
 }
 
@@ -169,6 +179,8 @@ function drawPlant(ctx, bed, x, y) {
     const leafWidth = crop.shape === 'chili' ? 6 : crop.shape === 'melon' ? 10 : 8;
     const leafHeight = crop.shape === 'leaf' ? 5.5 : 4;
     ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(-7, -13, leafWidth, leafHeight, -.55, 0, Math.PI * 2); ctx.ellipse(5, -17, leafWidth, leafHeight, .55, 0, Math.PI * 2); ctx.fill();
+  } else if (['root', 'bulb', 'tuber', 'creeper', 'vine', 'bush', 'gourd', 'stalk', 'flower'].includes(crop.shape)) {
+    drawNewCrop(ctx, bed, crop);
   } else {
     const leafCount = stage === 1 ? (crop.shape === 'melon' ? 6 : 5) : (crop.shape === 'chili' ? 6 : 7);
     for (let i = 0; i < leafCount; i++) {
@@ -213,6 +225,102 @@ function drawPlant(ctx, bed, x, y) {
   ctx.restore();
 }
 
+function drawNewCrop(ctx, bed, crop) {
+  const stage = bed.stage, [light, dark, bloom, fruit] = crop.colors;
+  const ellipse = (x, y, rx, ry, fill, angle = 0) => {
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2); ctx.fill();
+  };
+  const stem = (x, y, xx, yy, color = dark, width = 3) => {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(xx, yy); ctx.stroke();
+  };
+  const flower = (x, y, r) => {
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      ellipse(x + Math.cos(a) * r, y + Math.sin(a) * r, r * .6, r * .4, bloom, a);
+    }
+    ellipse(x, y, r * .62, r * .62, '#733e2b');
+  };
+  const height = 16 + stage * 9;
+  switch (crop.shape) {
+    case 'root':
+    case 'bulb':
+      for (let i = -2; i <= 2; i++) {
+        stem(i * 3, -2, i * 8, -height + Math.abs(i) * 4, i % 2 ? light : dark, crop.shape === 'root' ? 4 : 2.5);
+        if (crop.shape === 'root') ellipse(i * 7, -height + Math.abs(i) * 5, 4, 10, light, i * .3);
+      }
+      if (stage >= 2) {
+        if (crop.shape === 'root') {
+          for (const x of [-10, 6]) {
+            ctx.fillStyle = stage === 3 ? fruit : bloom;
+            ctx.beginPath(); ctx.moveTo(x - 6, -5); ctx.quadraticCurveTo(x, -13, x + 7, -4); ctx.lineTo(x + 1, 13); ctx.closePath(); ctx.fill();
+            stem(x - 3, 1, x + 3, 1, '#ba4f2c', 1);
+          }
+        } else {
+          ellipse(0, -1, 12 + stage, 10 + stage, stage === 3 ? fruit : '#8e5aab');
+          for (let i = -1; i <= 1; i++) stem(i * 5, -11, i * 7, 8, '#e0a2ed', 1);
+        }
+      }
+      break;
+    case 'tuber':
+    case 'bush':
+      for (let i = 0; i < 5; i++) {
+        const x = (i - 2) * 9, y = -12 - Math.sin(i * 1.5) * 8;
+        stem(0, 4, x, y);
+        ellipse(x, y, 8 + stage, 5 + stage * 2, i % 2 ? dark : light);
+      }
+      if (stage >= 2) for (let i = 0; i < (crop.shape === 'bush' ? 9 : 3); i++) {
+        const x = (i * 13 % 39) - 19, y = crop.shape === 'bush' ? -9 - (i * 7 % 24) : 4 + i % 2 * 3;
+        ellipse(x, y, crop.shape === 'bush' ? 3.5 : 8, crop.shape === 'bush' ? 3.5 : 5, stage === 3 ? fruit : bloom, -.2);
+        if (crop.shape === 'tuber') ellipse(x + 2, y - 1, 1, 1, '#764a46');
+      }
+      break;
+    case 'vine':
+    case 'creeper':
+      for (const x of [-19, 19]) stem(x, 5, x, -height - 7, '#c69a65', 2);
+      for (let i = 0; i < stage + 1; i++) stem(-19, -i * 13 - 6, 19, -i * 13 - 6, '#a47b53', 1.5);
+      for (let i = 0; i < stage * 3 + 1; i++) {
+        const x = i % 2 ? 12 : -12, y = -4 - i * 4;
+        stem(-x, y + 7, x, y - 3); ellipse(x, y - 3, 9, 5, i % 2 ? dark : light, x * .035);
+        if (stage >= 2 && i % 2) {
+          if (stage === 2) flower(x - 4, y + 4, 3);
+          else ellipse(x - 4, y + 8, crop.shape === 'vine' ? 3 : 5, 11, fruit, .2);
+        }
+      }
+      break;
+    case 'gourd':
+      stem(-27, 4, 26, -2, dark, 4);
+      for (const x of [-23, -11, 16, 27]) ellipse(x, -9, 10, 6, x < 0 ? light : dark, x * .025);
+      if (stage === 2) { flower(-12, -12, 4); flower(13, -7, 4); }
+      if (stage === 3) {
+        const eggplant = bed.crop === 'eggplant';
+        ellipse(0, -6, eggplant ? 10 : 20, eggplant ? 20 : 15, fruit, eggplant ? -.4 : 0);
+        if (!eggplant) for (const x of [-11, 0, 11]) {
+          ctx.strokeStyle = '#b94b25'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x * .5, -6, 7, 14, 0, -1.4, 1.4); ctx.stroke();
+        }
+        stem(0, -22, 3, -29, light, 4);
+        if (eggplant) ellipse(-3, -9, 2, 9, '#ba7ce8', -.4);
+      }
+      break;
+    case 'stalk':
+    case 'flower':
+      stem(0, 6, 0, -height - 7, dark, 4);
+      for (let i = 0; i < stage + 1; i++) {
+        const side = i % 2 ? -1 : 1, y = -5 - i * 10;
+        ellipse(side * 10, y, 16, 5, i % 2 ? dark : light, -side * .65);
+      }
+      if (crop.shape === 'flower' && stage >= 2) flower(0, -height - 7, stage === 3 ? 13 : 9);
+      if (crop.shape === 'stalk' && stage >= 2) {
+        for (const x of [-9, 9]) {
+          ellipse(x, -18, 5, stage === 3 ? 13 : 8, stage === 3 ? fruit : light, x * .03);
+          if (stage === 3) for (let k = 0; k < 4; k++) stem(x - 3, -26 + k * 5, x + 3, -26 + k * 5, '#e39d2b', 1);
+        }
+        for (const x of [-7, 0, 7]) stem(0, -height, x, -height - 10, bloom, 2);
+      }
+      break;
+  }
+}
+
 function drawToolbar(ctx, world) {
   rounded(ctx, 18, 632, 798, 70, 18, '#10362d', '#64a279', 2);
   const tools = [
@@ -223,7 +331,7 @@ function drawToolbar(ctx, world) {
     rounded(ctx, x, 641, 145, 52, 11, active ? '#c25c40' : '#1a503c', active ? '#ffd27a' : '#3e7756', active ? 2.5 : 1.2);
     label(ctx, `${hotkey}  ${name}`, x + 72, 656, 11, P.white, 900, 'center');
     const hint = key === 'seed' ? CROPS[world.selectedCrop].short : key === 'water' ? 'pour & splash' : key === 'harvest' ? 'ripe crops' : key === 'mulch' ? 'storm shield' : 'soil boost';
-    label(ctx, hint.toUpperCase(), x + 72, 678, 9, '#b5dab1', 800, 'center');
+    label(ctx, hint.toUpperCase(), x + 72, 678, 11, '#b5dab1', 800, 'center');
   });
   if (world.tool === 'seed') drawGhostPlant(ctx, world);
 }
@@ -239,60 +347,74 @@ function drawGhostPlant(ctx, world) {
 function drawHud(ctx, world) {
   ctx.fillStyle = '#0e2c25'; ctx.fillRect(840, 0, 440, HEIGHT);
   ctx.fillStyle = '#b4543c'; ctx.fillRect(840, 0, 12, HEIGHT);
-  rounded(ctx, 865, 126, 390, 98, 17, '#174638', '#397458', 2);
-  label(ctx, 'TERRACE PURSE', 884, 145, 11, '#9ed4ac', 900);
-  label(ctx, `${world.coins}`, 882, 183, 36, P.gold, 900); label(ctx, 'COINS', 971, 185, 11, P.paper, 900);
-  rounded(ctx, 1067, 140, 166, 68, 13, '#174638', '#397458', 1);
-  label(ctx, 'SEASON SCORE', 1150, 158, 10, '#9ed4ac', 900, 'center');
-  label(ctx, `${world.score}`, 1150, 186, 35, P.paper, 900, 'center');
-  rounded(ctx, 865, 236, 390, 199, 17, '#174638', '#397458', 2);
-  label(ctx, 'SEED SATCHEL', 884, 256, 15, P.paper, 900);
-  const crops = Object.keys(CROPS);
-  crops.forEach((key, i) => {
-    const y = 282 + i * 34, chosen = world.selectedCrop === key && world.tool === 'seed';
-    if (chosen) rounded(ctx, 877, y - 13, 361, 28, 8, '#285d43');
-    label(ctx, `${i + 1}`, 892, y, 13, chosen ? P.gold : '#92c59c', 900, 'center');
-    label(ctx, CROPS[key].short.toUpperCase(), 910, y, 12, P.paper, 900);
-    label(ctx, `${world.seeds[key]} ×`, 1142, y, 16, P.gold, 900, 'right');
-    label(ctx, `${world.harvest[key]}`, 1210, y, 18, '#a6d975', 900, 'right');
-  });
-  label(ctx, 'SEEDS', 1148, 419, 8, '#a6d3b0', 800, 'right');
-  label(ctx, 'HARVEST', 1228, 419, 8, '#a6d3b0', 800, 'right');
-  drawMarket(ctx, world);
+  rounded(ctx, 865, 120, 390, 68, 13, '#174638', '#397458', 2);
+  label(ctx, 'PURSE', 880, 135, 11, '#9ed4ac');
+  label(ctx, `${world.coins}c`, 880, 164, 30, P.gold, 900);
+  label(ctx, 'SEASON SCORE', 1052, 135, 11, '#9ed4ac');
+  label(ctx, `${world.score}`, 1052, 164, 32, P.white, 900);
+  label(ctx, `DAY ${world.day}/28`, 1240, 134, 12, P.coral, 900, 'right');
+  rounded(ctx, 1165, 148, 79, 28, 7, '#b5543d', '#e38256');
+  label(ctx, world.day === 28 ? 'END SEASON' : 'END DAY', 1204, 156, 11, P.white, 900, 'center');
+  label(ctx, 'SPACE', 1204, 169, 11, P.white, 800, 'center');
   drawShop(ctx, world);
-  const weather = world.weather[world.day - 1] ?? 'sun';
-  const icon = weather === 'storm' ? 'ϟ' : weather === 'rain' ? '☂' : weather === 'cloud' ? '☁' : '☀';
-  rounded(ctx, 865, 548, 157, 38, 12, '#174638', '#397458');
-  label(ctx, `${icon}  ${weather.toUpperCase()}`, 944, 567, 15, weather.includes('rain') ? P.rain : P.gold, 900, 'center');
-  rounded(ctx, 1031, 548, 224, 38, 12, '#b5543d', '#e38256', 1.5);
-  label(ctx, world.day === 28 ? 'END SEASON' : 'END DAY  ·  SPACE', 1143, 567, 13, P.white, 900, 'center');
+  drawMarket(ctx, world);
+  rounded(ctx, 18, 570, 798, 54, 12, '#10372f', '#397458', 2);
+  label(ctx, 'FESTIVAL QUESTS', 31, 582, 11, P.gold, 900);
+  world.quests.forEach((quest, i) => {
+    const x = 31 + i * 262, progress = questProgress(world, quest);
+    label(ctx, `${quest.done ? '✓ ' : ''}${quest.label}`, x, 599, 11, quest.done ? P.gold : P.paper);
+    label(ctx, `${progress}/${quest.target}  +${quest.reward}c`, x + 242, 582, 11, quest.done ? P.gold : '#b9dfb5', 800, 'right');
+    rounded(ctx, x, 612, 242, 4, 2, '#0b2b24');
+    rounded(ctx, x, 612, Math.max(1, 242 * Math.min(1, progress / quest.target)), 4, 2, quest.done ? P.gold : '#6eb978');
+  });
+  drawBasket(ctx, world);
   if (world.toastTimer > 0) {
-    rounded(ctx, 871, 597, 379, 31, 10, '#b5543d'); label(ctx, world.toast, 1060, 613, 12, P.white, 900, 'center');
+    rounded(ctx, 370, 121, 445, 25, 8, '#b5543d'); label(ctx, world.toast, 592, 134, 12, P.white, 900, 'center');
   }
 }
 
 function drawMarket(ctx, world) {
-  rounded(ctx, 865, 445, 390, 96, 16, '#174638', '#397458', 2);
-  label(ctx, 'MARKET  /  DAILY ORDERS', 883, 462, 13, P.paper, 900);
-  label(ctx, world.marketOpen ? 'CLOSE' : 'OPEN', 1224, 462, 9, P.gold, 900, 'right');
+  rounded(ctx, 865, 398, 390, 130, 12, '#174638', world.marketOpen ? P.gold : '#397458', 2);
+  label(ctx, 'MARKET ORDERS', 880, 413, 13, P.paper, 900);
+  label(ctx, world.marketOpen ? 'MARKET OPEN' : 'CLICK TO FILL', 1240, 413, 11, P.gold, 900, 'right');
   for (let i = 0; i < world.orders.length; i++) {
-    const order = world.orders[i], y = 484 + i * 19;
-    label(ctx, order.done ? '✓' : '•', 886, y, 13, order.done ? P.lime : P.gold, 900);
-    label(ctx, `${order.quantity} ${CROPS[order.crop].short}  →  ${order.reward}c`, 905, y, 11, order.done ? '#9cc3a3' : P.paper, 800);
-    if (order.done) label(ctx, 'DONE', 1225, y, 9, P.lime, 900, 'right');
+    const order = world.orders[i], y = 438 + i * 24;
+    const ready = !order.done && world.harvest[order.crop] >= order.quantity;
+    if (ready || order.done) rounded(ctx, 875, y - 10, 370, 21, 5, order.done ? '#225c43' : '#3a6342', ready ? P.gold : null);
+    label(ctx, `${order.done ? '✓' : ready ? '◆' : '•'} ${CROPS[order.crop].short} ×${order.quantity}`, 882, y, 12, order.done ? P.lime : P.paper);
+    label(ctx, `due D${order.dueDay}`, 1035, y, 11, '#b5d9b9');
+    label(ctx, `have ${world.harvest[order.crop]}/${order.quantity}`, 1148, y, 11, ready ? P.gold : '#b5d9b9', 800, 'right');
+    label(ctx, `${order.reward}c`, 1237, y, 12, P.gold, 900, 'right');
   }
-  rounded(ctx, 1082, 517, 154, 18, 6, '#b4543c');
-  label(ctx, 'SELL ALL HARVEST', 1159, 526, 8, P.white, 900, 'center');
 }
 
 function drawShop(ctx, world) {
-  rounded(ctx, 865, 638, 390, 66, 15, '#174638', '#397458', 2);
-  label(ctx, 'SEED SHOP', 883, 653, 10, '#9ed4ac', 900);
+  rounded(ctx, 865, 195, 390, 196, 12, '#174638', '#397458', 2);
+  label(ctx, 'SEED CATALOG', 880, 210, 13, P.gold, 900);
+  label(ctx, 'SELECT ROW · + BUY', 1240, 210, 11, '#b8dab8', 800, 'right');
   Object.entries(CROPS).forEach(([key, crop], i) => {
-    const x = 885 + i * 90, active = world.selectedCrop === key && world.tool === 'seed';
-    rounded(ctx, x, 661, 83, 31, 8, active ? '#bd5a40' : '#20553e', active ? '#f2c46a' : '#397458', 1);
-    label(ctx, `${crop.short} ${crop.seedPrice}c`, x + 41, 676, 10, P.paper, 900, 'center');
+    const x = 875 + Math.floor(i / 7) * 188, y = 234 + i % 7 * 23, active = world.selectedCrop === key;
+    if (active) rounded(ctx, x, y - 11, 180, 23, 4, '#874c35', P.gold);
+    label(ctx, `${crop.short} ${crop.days}d`, x + 4, y - 5, 11, P.paper, 900);
+    label(ctx, `${crop.seedPrice}→${crop.sellPrice}c · ${WEEK_TAGS[crop.week]}`, x + 4, y + 7, 11, '#b8dcb4', 700);
+    label(ctx, `${world.seeds[key]} +`, x + 173, y, 12, P.gold, 900, 'right');
   });
+}
+
+function drawBasket(ctx, world) {
+  const entries = Object.entries(CROPS).filter(([key]) => world.harvest[key] > 0);
+  const total = entries.reduce((sum, [key, crop]) => sum + world.harvest[key] * crop.sellPrice, 0);
+  const x = 865, y = 535, w = 390, h = 170;
+  rounded(ctx, x, y, w, h, 12, '#174638', '#6c9b63', 2);
+  label(ctx, `HARVEST BASKET ${total}c`, x + 12, y + 15, 13, P.gold, 900);
+  label(ctx, 'SELL ALL →', x + w - 12, y + 15, 11, P.white, 900, 'right');
+  entries.forEach(([key, crop], i) => {
+    const xx = x + 13 + i % 2 * (w / 2), yy = y + 39 + Math.floor(i / 2) * 20;
+    ctx.fillStyle = crop.colors[3]; ctx.beginPath(); ctx.arc(xx, yy, 3, 0, Math.PI * 2); ctx.fill();
+    label(ctx, `${crop.short} ×${world.harvest[key]}`, xx + 8, yy, 11, P.paper);
+    label(ctx, `${world.harvest[key] * crop.sellPrice}c`, xx + w / 2 - 24, yy, 11, '#b8dcb4', 800, 'right');
+  });
+  if (!entries.length) label(ctx, 'Pick ripe crops to fill your basket.', x + 12, y + 42, 12, '#b8dcb4');
 }
 
 function drawWeather(ctx, world, now) {
@@ -317,8 +439,8 @@ function drawEffects(ctx, world, now) {
     ctx.globalAlpha = Math.min(1, float.life / 20); label(ctx, float.text, float.x, float.y - (40 - float.life) * 1.2, 16, float.color, 900, 'center');
   }
   ctx.globalAlpha = 1;
-  if (world.tool === 'water' && world.hoverBed >= 0) {
-    const [x,y] = bedCenter(world.hoverBed);
+  if ((world.tool === 'water' && world.hoverBed >= 0) || world.splashBed !== undefined) {
+    const [x,y] = bedCenter(world.splashBed ?? world.hoverBed);
     const pouring = world.particles.some(particle => particle.life > 0);
     if (pouring) {
       ctx.save(); ctx.strokeStyle = '#83def0'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
@@ -343,14 +465,17 @@ function drawEffects(ctx, world, now) {
 function drawSummary(ctx, world) {
   if (world.ended) {
     // The season's results sit below the last terrace, keeping all twelve beds in view.
-    rounded(ctx, 18, 568, 798, 56, 13, '#10372f', '#7fb683', 2);
-    label(ctx, 'THE TERRACE REMEMBERS', 32, 584, 14, P.gold, 900);
-    label(ctx, 'FINAL SEASON SCORE', 32, 608, 10, '#a3d6a6', 900);
-    label(ctx, `${world.finalScore ?? world.score}`, 299, 598, 35, '#e1f4e7', 900, 'center');
-    label(ctx, 'SEASON HARVEST', 366, 584, 10, '#a3d6a6', 900);
-    Object.entries(world.harvested).forEach(([key, count], i) => {
-      label(ctx, `${CROPS[key].short.toUpperCase()} ${count}`, 366 + i * 111, 607, 10, '#e1f4e7', 900);
-    });
+    rounded(ctx, 18, 632, 798, 70, 13, '#10372f', '#7fb683', 2);
+    const entries = Object.entries(world.harvested);
+    const total = entries.reduce((sum, [, count]) => sum + count, 0);
+    const [best, count] = entries.reduce((a, b) => a[1] * CROPS[a[0]].sellPrice >= b[1] * CROPS[b[0]].sellPrice ? a : b);
+    label(ctx, 'THE TERRACE REMEMBERS', 32, 647, 14, P.gold, 900);
+    label(ctx, 'FINAL SEASON SCORE', 32, 684, 11, '#a3d6a6', 900);
+    label(ctx, `${world.finalScore ?? world.score}`, 310, 676, 35, '#e1f4e7', 900, 'center');
+    label(ctx, `TOTAL HARVESTED  ${total}`, 410, 649, 12, P.paper);
+    label(ctx, `ORDERS FULFILLED  ${world.fulfilled}`, 410, 672, 12, P.paper);
+    label(ctx, `BEST SELLER · ${CROPS[best].short}`, 615, 649, 12, P.gold);
+    label(ctx, `${count} harvested · ${count * CROPS[best].sellPrice}c`, 615, 672, 12, P.paper);
     return;
   }
   ctx.fillStyle = 'rgba(5,22,19,.56)'; ctx.fillRect(0, 113, 840, 607);
@@ -375,12 +500,15 @@ function drawSummary(ctx, world) {
 }
 
 export function buttonAt(x, y) {
-  if (x >= 1031 && x <= 1255 && y >= 548 && y <= 586) return 'end-day';
-  if (x >= 1082 && x <= 1236 && y >= 517 && y <= 535) return 'sell-all';
-  if (x >= 865 && x <= 1255 && y >= 445 && y <= 541) return y < 477 ? 'market-toggle' : `order-${Math.min(1, Math.max(0, Math.floor((y - 477) / 19)))}`;
-  if (x >= 865 && x <= 1255 && y >= 638 && y <= 704) return `shop-${Math.min(3, Math.max(0, Math.floor((x - 883) / 90)))}`;
+  if (x >= 1165 && x <= 1244 && y >= 148 && y <= 176) return 'end-day';
+  if (x >= 1160 && x <= 1250 && y >= 540 && y <= 563) return 'sell-all';
+  if (x >= 875 && x <= 1245 && y >= 398 && y < 426) return 'market-toggle';
+  if (x >= 875 && x <= 1245 && y >= 428 && y < 522) return `order-${Math.min(3, Math.floor((y - 428) / 24))}`;
+  if (x >= 875 && x < 1243 && y >= 223 && y < 384) {
+    const column = x >= 1063 ? 1 : 0, index = column * 7 + Math.floor((y - 223) / 23);
+    return `${x - (875 + column * 188) >= 150 ? 'shop' : 'crop'}-${index}`;
+  }
   if (x >= 18 && x <= 816 && y >= 632 && y <= 704) return `tool-${Math.min(4, Math.max(0, Math.floor((x - 28) / 155)))}`;
-  if (x >= 877 && x <= 1238 && y >= 269 && y < 415) return `crop-${Math.min(3, Math.floor((y - 269) / 34))}`;
   return '';
 }
 

@@ -1,8 +1,8 @@
 import { CROPS } from './config.js';
-import { mulberry32, choose } from './random.js';
+import { mulberry32 } from './random.js';
 import { makeWorld, plant, water, harvest, addCompost } from './world.js';
 import { makeForecast, advanceGarden } from './weather.js';
-import { createOrders, fulfillOrder, sellAll, seasonScore } from './market.js';
+import { createOrders, fulfillOrder, sellAll, seasonScore, checkQuests } from './market.js';
 import { blip } from './audio.js';
 import { installInput } from './input.js';
 import { renderGame, bedCenter } from './render.js';
@@ -15,10 +15,13 @@ const seed = Math.max(0, Number.parseInt(params.get('seed') ?? '1', 10) || 1);
 const random = mulberry32(seed);
 const world = makeWorld(seed);
 makeForecast(world, random);
-world.orders = createOrders(random);
+world.orders = createOrders(random, world.day);
 configureShot(world, params.get('shot'));
 
-function toast(text) { world.toast = text; world.toastTimer = 130; }
+function toast(text) {
+  if (world.toastTimer > 0 && world.toast.startsWith('Quest complete')) return;
+  world.toast = text; world.toastTimer = 130;
+}
 function floatAt(id, text, color = '#fff0b7') {
   const [x,y] = bedCenter(id); world.floats.push({ x, y: y - 34, text, color, life: 42 });
 }
@@ -38,7 +41,7 @@ function actOnBed(id) {
   const bed = world.beds[id]; if (!bed || world.ended) return;
   if (world.tool === 'seed') {
     if (plant(world, bed, world.selectedCrop)) { burst(id, '#87dc8c', 10); floatAt(id, 'PLANTED', '#d0f2a8'); blip('plant'); }
-    else { toast(bed.crop ? 'This bed is already growing.' : 'No seeds in the satchel. Visit the seed shop.'); blip('error'); }
+    else { toast(bed.crop ? 'This bed is already growing.' : 'No seeds left. Use + in the seed catalog.'); blip('error'); }
   } else if (world.tool === 'water') {
     if (water(world, bed)) { burst(id, '#74d8ee', 16); floatAt(id, bed.yellow ? 'TOO WET!' : '+1 WATER', '#c5f5f5'); blip('water'); }
   } else if (world.tool === 'harvest') {
@@ -52,6 +55,7 @@ function actOnBed(id) {
     if (addCompost(bed)) { burst(id, '#d7b66d', 10); floatAt(id, '+1 FERTILITY', '#f5dda1'); blip('coin'); }
     else toast('This bed has full fertility.');
   }
+  checkQuests(world);
 }
 function buy(index) {
   const key = Object.keys(CROPS)[index], cropInfo = CROPS[key]; if (!key) return;
@@ -88,7 +92,7 @@ function nextMorning() {
     world.ended = true; world.finalScore = seasonScore(world); return;
   }
   world.day++;
-  world.orders = createOrders(random);
+  world.orders = createOrders(random, world.day);
   world.dayOrderPaid = 0;
   world.toastTimer = 0;
 }
@@ -99,6 +103,7 @@ let previous = performance.now();
 function frame(now) {
   const delta = Math.min(40, now - previous); previous = now;
   if (!params.has('shot')) {
+    checkQuests(world);
     world.toastTimer = Math.max(0, world.toastTimer - delta * .06);
     for (const bed of world.beds) bed.bounce = Math.max(0, bed.bounce - delta * .0025);
     for (const effect of world.particles) { effect.x += (effect.vx ?? 0) * delta * .04; effect.y += (effect.vy ?? 0) * delta * .04; effect.vy = (effect.vy ?? 0) + .045; effect.life -= delta * .05; }
@@ -106,7 +111,7 @@ function frame(now) {
     for (const item of world.floats) item.life -= delta * .05;
     world.floats = world.floats.filter(item => item.life > 0);
   }
-  renderGame(ctx, world, now);
+  renderGame(ctx, world, params.has('shot') ? 1200 : now);
   if (params.has('shot') && !window.__shotReady) window.__shotReady = true;
   requestAnimationFrame(frame);
 }

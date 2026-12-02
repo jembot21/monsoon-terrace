@@ -1,12 +1,12 @@
 # Monsoon Terrace
 
-Monsoon Terrace is a hillside garden in miniature: plant four monsoon-season crops across twelve sun-warmed beds, read the rain, mulch before storms, compost tired soil, and turn ripe fruit into coins and satisfying market orders. A 28-day season rewards a steady hand and a garden that can weather a sudden downpour.
+MONSOON TERRACE is a hillside garden with 14 crops, a seed catalog with market prices, festival quests, daily orders and a harvest basket. Plant across twelve terracotta beds, read the rain, mulch before storms, and compost tired soil through a 28-day season.
 
 ## How to play
 
-- Pick a seed with `1`–`4` or from the seed shop, then click an empty bed to plant.
+- Pick a crop from the seed catalog (`1`–`4` also select the original crops); click its `+` to buy a seed, then click an empty bed to plant.
 - Use `W` to water, `H` to gather ripe crops, `M` to mulch storm protection, and `C` to compost low-fertility soil.
-- Click a market order to deliver its requested crop; use **Sell All Harvest** for base-price sales.
+- Click a market order to deliver its requested crop; use **Sell All** in the harvest basket for base-price sales. Finish festival quests for bonus coins.
 - Watch the 28-day forecast: rain waters every bed, sun dries the soil, and storms can wash away unmulched growth.
 - Press **Space** or click **End Day** to grow the garden and meet the next morning. Finish all four weeks and see the season score.
 
