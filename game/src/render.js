@@ -20,10 +20,10 @@ export function hitTestBed(x, y) {
 export function renderGame(ctx, world, now = 0) {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
   drawBackdrop(ctx, world, now);
-  drawCalendar(ctx, world);
   drawGarden(ctx, world, now);
   drawToolbar(ctx, world);
   drawHud(ctx, world);
+  drawCalendar(ctx, world);
   drawWeather(ctx, world, now);
   drawEffects(ctx, world, now);
   if (world.summary || world.ended) drawSummary(ctx, world);
@@ -133,24 +133,42 @@ function drawBed(ctx, bed, hovered, now) {
   for (let i = 0; i < 5; i++) { ctx.strokeStyle = i < bed.moisture ? '#65bad0' : '#63362c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - 30 + i * 13, cy - 9); ctx.lineTo(cx - 17 + i * 13, cy + 2); ctx.stroke(); }
   ctx.globalAlpha = 1;
   if (bed.mulch) { ctx.strokeStyle = '#e0b26a'; ctx.lineWidth = 4; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(cx-46,cy); ctx.lineTo(cx+46,cy); ctx.stroke(); ctx.setLineDash([]); }
+  if (bed.crop && bed.ready) {
+    const glow = ctx.createRadialGradient(cx, cy - 22, 8, cx, cy - 22, 55);
+    glow.addColorStop(0, 'rgba(246,199,93,.48)'); glow.addColorStop(1, 'rgba(246,199,93,0)');
+    ctx.fillStyle = glow; ctx.fillRect(cx - 55, cy - 77, 110, 110);
+    ctx.strokeStyle = P.gold; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(cx, cy - 4, 54, 24, 0, 0, Math.PI * 2); ctx.stroke();
+  }
   if (bed.crop) drawPlant(ctx, bed, cx, cy - 10 - (bed.stage > 0 ? 1 : 0));
   if (bed.yellow && bed.crop) { ctx.fillStyle = 'rgba(245,217,88,.29)'; ctx.beginPath(); ctx.arc(cx, cy - 26, 25, 0, Math.PI * 2); ctx.fill(); }
-  if (bed.ready) { ctx.fillStyle = P.gold; ctx.beginPath(); ctx.arc(cx + 53, cy - 22, 6, 0, Math.PI * 2); ctx.fill(); }
   // Moisture and fertility chips are visible without stealing attention from foliage.
   for (let i = 0; i < 2; i++) {
     ctx.fillStyle = i < bed.moisture ? '#68cae4' : 'rgba(10,30,25,.48)'; ctx.beginPath(); ctx.arc(cx - 43 + i * 11, cy + 16, 3.3, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = i < bed.fertility ? '#d7ad64' : 'rgba(10,30,25,.48)'; ctx.beginPath(); ctx.arc(cx + 25 + i * 11, cy + 16, 3.3, 0, Math.PI * 2); ctx.fill();
+  }
+  if (bed.crop) {
+    const stage = bed.ready ? 'RIPE' : ['SPROUT', 'GROWING', 'FLOWERING', 'FRUITING'][bed.stage];
+    const text = `${CROPS[bed.crop].short.toUpperCase()} · ${stage}`;
+    ctx.font = '900 11px "Trebuchet MS", system-ui, sans-serif';
+    const width = ctx.measureText(text).width + 18;
+    // Front-edge plaques leave the foliage, calendar and side panels clear.
+    const x = Math.max(10, cx - width / 2);
+    rounded(ctx, x, cy + 29, width, 23, 7, 'rgba(7,27,24,.91)', bed.ready ? P.gold : '#639b75', bed.ready ? 1.8 : 1);
+    label(ctx, text, x + width / 2, cy + 41, 11, bed.ready ? '#ffe095' : '#e1f4e7', 900, 'center');
   }
   ctx.restore();
 }
 
 function drawPlant(ctx, bed, x, y) {
   const crop = CROPS[bed.crop], stage = bed.stage, color = crop.colors[stage];
-  ctx.save(); ctx.translate(x, y);
+  ctx.save(); ctx.translate(x, y); ctx.scale(1.4, 1.4);
   if (stage === 0) {
     ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(0, 3); ctx.quadraticCurveTo(-3, -7, -2, -14); ctx.stroke();
-    ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(-7, -13, 8, 4, -.55, 0, Math.PI * 2); ctx.ellipse(5, -17, 8, 4, .55, 0, Math.PI * 2); ctx.fill();
+    const leafWidth = crop.shape === 'chili' ? 6 : crop.shape === 'melon' ? 10 : 8;
+    const leafHeight = crop.shape === 'leaf' ? 5.5 : 4;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(-7, -13, leafWidth, leafHeight, -.55, 0, Math.PI * 2); ctx.ellipse(5, -17, leafWidth, leafHeight, .55, 0, Math.PI * 2); ctx.fill();
   } else {
     const leafCount = stage === 1 ? (crop.shape === 'melon' ? 6 : 5) : (crop.shape === 'chili' ? 6 : 7);
     for (let i = 0; i < leafCount; i++) {
@@ -226,7 +244,7 @@ function drawHud(ctx, world) {
   label(ctx, `${world.coins}`, 882, 183, 36, P.gold, 900); label(ctx, 'COINS', 971, 185, 11, P.paper, 900);
   rounded(ctx, 1067, 140, 166, 68, 13, '#174638', '#397458', 1);
   label(ctx, 'SEASON SCORE', 1150, 158, 10, '#9ed4ac', 900, 'center');
-  label(ctx, `${world.score}`, 1150, 184, 25, P.paper, 900, 'center');
+  label(ctx, `${world.score}`, 1150, 186, 35, P.paper, 900, 'center');
   rounded(ctx, 865, 236, 390, 199, 17, '#174638', '#397458', 2);
   label(ctx, 'SEED SATCHEL', 884, 256, 15, P.paper, 900);
   const crops = Object.keys(CROPS);
@@ -301,15 +319,40 @@ function drawEffects(ctx, world, now) {
   ctx.globalAlpha = 1;
   if (world.tool === 'water' && world.hoverBed >= 0) {
     const [x,y] = bedCenter(world.hoverBed);
-    ctx.save(); ctx.translate(x + 52, y - 49); ctx.rotate(-.53);
+    const pouring = world.particles.some(particle => particle.life > 0);
+    if (pouring) {
+      ctx.save(); ctx.strokeStyle = '#83def0'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath(); ctx.moveTo(x + 27 + i * 2, y - 58);
+        ctx.quadraticCurveTo(x + 14 + i * 3, y - 36, x - 6 + i * 7, y - 11); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    ctx.save(); ctx.translate(x + 58, y - 70); ctx.rotate(-.35);
+    // A warm hand grips the handle; the rose faces down toward the bed.
+    ctx.strokeStyle = '#bc704c'; ctx.lineWidth = 13; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(62, 9); ctx.lineTo(38, 3); ctx.stroke();
     rounded(ctx, -4, -7, 35, 24, 7, '#3a9abe', '#c0eff5', 2);
     ctx.beginPath(); ctx.arc(28, -4, 13, Math.PI * .68, Math.PI * 1.9); ctx.lineWidth = 6; ctx.strokeStyle = '#9ce1ee'; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(25, 7); ctx.lineTo(42, 7); ctx.lineWidth = 6; ctx.strokeStyle = '#3a9abe'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-1, 7); ctx.lineTo(-25, 13); ctx.lineWidth = 7; ctx.strokeStyle = '#3a9abe'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-28, 8); ctx.lineTo(-24, 19); ctx.lineWidth = 4; ctx.strokeStyle = '#c0eff5'; ctx.stroke();
     ctx.restore();
   }
 }
 
 function drawSummary(ctx, world) {
+  if (world.ended) {
+    // The season's results sit below the last terrace, keeping all twelve beds in view.
+    rounded(ctx, 18, 568, 798, 56, 13, '#10372f', '#7fb683', 2);
+    label(ctx, 'THE TERRACE REMEMBERS', 32, 584, 14, P.gold, 900);
+    label(ctx, 'FINAL SEASON SCORE', 32, 608, 10, '#a3d6a6', 900);
+    label(ctx, `${world.finalScore ?? world.score}`, 299, 598, 35, '#e1f4e7', 900, 'center');
+    label(ctx, 'SEASON HARVEST', 366, 584, 10, '#a3d6a6', 900);
+    Object.entries(world.harvested).forEach(([key, count], i) => {
+      label(ctx, `${CROPS[key].short.toUpperCase()} ${count}`, 366 + i * 111, 607, 10, '#e1f4e7', 900);
+    });
+    return;
+  }
   ctx.fillStyle = 'rgba(5,22,19,.56)'; ctx.fillRect(0, 113, 840, 607);
   rounded(ctx, 222, 207, 455, 360, 25, '#10372f', '#7fb683', 3);
   const final = world.ended;
